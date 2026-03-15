@@ -1,10 +1,14 @@
 import 'dart:convert';
-
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:confetti/confetti.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:path/path.dart' as path;
+import 'package:intl/intl.dart';
 import 'screens/nutrition_home.dart';
 import 'screens/training_home.dart';
 
@@ -125,10 +129,10 @@ class _UserPageState extends State<UserPage> {
         content: Form(
           key: form,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextFormField(controller: kCtrl, decoration: const InputDecoration(labelText: 'Calorías objetivo'), keyboardType: TextInputType.number),
-            TextFormField(controller: pCtrl, decoration: const InputDecoration(labelText: 'Protein (g)'), keyboardType: TextInputType.number),
-            TextFormField(controller: cCtrl, decoration: const InputDecoration(labelText: 'Carbs (g)'), keyboardType: TextInputType.number),
-            TextFormField(controller: fCtrl, decoration: const InputDecoration(labelText: 'Fat (g)'), keyboardType: TextInputType.number),
+            TextFormField(controller: kCtrl, decoration: const InputDecoration(labelText: 'Calorías objetivo', hintText: '0'), keyboardType: TextInputType.number),
+            TextFormField(controller: pCtrl, decoration: const InputDecoration(labelText: 'Protein (g)', hintText: '0'), keyboardType: TextInputType.number),
+            TextFormField(controller: cCtrl, decoration: const InputDecoration(labelText: 'Carbs (g)', hintText: '0'), keyboardType: TextInputType.number),
+            TextFormField(controller: fCtrl, decoration: const InputDecoration(labelText: 'Fat (g)', hintText: '0'), keyboardType: TextInputType.number),
           ]),
         ),
         actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancelar')), ElevatedButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Guardar'))],
@@ -310,7 +314,7 @@ class _ProgressPageState extends State<ProgressPage> {
                       return Tooltip(
                         message: '${d.toIso8601String().split('T').first} — ${(p * 100).round()}%',
                         child: InkWell(
-                          onTap: () {},
+                          onTap: () => _showDayDetails(d),
                           child: Container(
                             decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(6)),
                             alignment: Alignment.center,
@@ -323,6 +327,68 @@ class _ProgressPageState extends State<ProgressPage> {
                 )
               ]),
             ),
+    );
+  }
+
+  Future<void> _showDayDetails(DateTime date) async {
+    final prefs = await SharedPreferences.getInstance();
+    final dayKey = DateFormat('yyyy-MM-dd').format(date);
+    final detailsKey = 'details_$dayKey';
+    final raw = prefs.getString(detailsKey);
+    Map<String, dynamic> details = raw != null ? jsonDecode(raw) : {};
+
+    final noteCtrl = TextEditingController(text: details['note'] ?? '');
+    final weightCtrl = TextEditingController(text: details['weight'] ?? '');
+    String? photoPath = details['photo'];
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx2, setState) => AlertDialog(
+          title: Text('Detalles: ${DateFormat('dd/MM/yyyy').format(date)}'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (photoPath != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8.0),
+                    child: Image.file(File(photoPath!), height: 150, fit: BoxFit.cover),
+                  ),
+                ElevatedButton.icon(
+                  onPressed: () async {
+                    final picker = ImagePicker();
+                    final picked = await picker.pickImage(source: ImageSource.gallery);
+                    if (picked != null) {
+                      final appDir = await getApplicationDocumentsDirectory();
+                      final fileName = path.basename(picked.path);
+                      final savedImage = await File(picked.path).copy('${appDir.path}/$fileName');
+                      setState(() => photoPath = savedImage.path);
+                    }
+                  },
+                  icon: const Icon(Icons.photo_camera),
+                  label: const Text('Foto de progreso'),
+                ),
+                TextField(controller: noteCtrl, decoration: const InputDecoration(labelText: 'Nota')),
+                TextField(controller: weightCtrl, decoration: const InputDecoration(labelText: 'Peso (kg)', hintText: '0'), keyboardType: TextInputType.number),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+            ElevatedButton(
+              onPressed: () async {
+                details['note'] = noteCtrl.text;
+                details['weight'] = weightCtrl.text;
+                details['photo'] = photoPath;
+                await prefs.setString(detailsKey, jsonEncode(details));
+                Navigator.pop(ctx);
+              },
+              child: const Text('Guardar'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

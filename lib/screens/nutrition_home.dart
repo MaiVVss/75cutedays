@@ -98,7 +98,7 @@ class _NutritionHomeState extends State<NutritionHome> {
                         final want = await showDialog<bool>(context: ctx2, builder: (gctx) {
                           return AlertDialog(
                             title: const Text('Cantidad (gramos)'),
-                            content: TextField(controller: gramsCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Gramos')),
+                             content: TextField(controller: gramsCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Gramos', hintText: '0')),
                             actions: [
                               TextButton(onPressed: () => Navigator.of(gctx).pop(false), child: const Text('Cancelar')),
                               ElevatedButton(onPressed: () => Navigator.of(gctx).pop(true), child: const Text('Usar')),
@@ -172,10 +172,10 @@ class _NutritionHomeState extends State<NutritionHome> {
         content: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Nombre')),
-            TextField(controller: kcalCtrl, decoration: const InputDecoration(labelText: 'kcal'), keyboardType: TextInputType.number),
-            TextField(controller: pCtrl, decoration: const InputDecoration(labelText: 'Protein (g)'), keyboardType: TextInputType.number),
-            TextField(controller: cCtrl, decoration: const InputDecoration(labelText: 'Carbs (g)'), keyboardType: TextInputType.number),
-            TextField(controller: fCtrl, decoration: const InputDecoration(labelText: 'Fat (g)'), keyboardType: TextInputType.number),
+            TextField(controller: kcalCtrl, decoration: const InputDecoration(labelText: 'kcal', hintText: '0'), keyboardType: TextInputType.number),
+            TextField(controller: pCtrl, decoration: const InputDecoration(labelText: 'Protein (g)', hintText: '0'), keyboardType: TextInputType.number),
+            TextField(controller: cCtrl, decoration: const InputDecoration(labelText: 'Carbs (g)', hintText: '0'), keyboardType: TextInputType.number),
+            TextField(controller: fCtrl, decoration: const InputDecoration(labelText: 'Fat (g)', hintText: '0'), keyboardType: TextInputType.number),
           ]),
         ),
         actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancelar')), ElevatedButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Añadir'))],
@@ -251,7 +251,13 @@ class _NutritionHomeState extends State<NutritionHome> {
                         margin: const EdgeInsets.symmetric(vertical: 6),
                         child: ListTile(
                           title: Text(m.name, style: Theme.of(context).textTheme.bodyLarge),
-                          subtitle: Text('${m.items.length} items — ${sumK.round()} kcal', style: Theme.of(context).textTheme.bodySmall),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('${m.items.length} items — ${sumK.round()} kcal', style: Theme.of(context).textTheme.bodySmall),
+                              ...m.items.map((it) => Text('• ${it.name}: ${it.kcal.round()}kcal (P:${it.protein}g C:${it.carbs}g F:${it.fat}g)', style: const TextStyle(fontSize: 10, color: Colors.black54))),
+                            ],
+                          ),
                           trailing: IconButton(icon: const Icon(Icons.delete), onPressed: () => _removeMeal(i)),
                           onTap: () {},
                         ),

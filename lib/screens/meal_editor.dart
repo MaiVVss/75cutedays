@@ -78,7 +78,7 @@ class _MealEditorState extends State<MealEditor> {
                         final ok = await showDialog<bool>(context: ctx2, builder: (gctx) {
                           return AlertDialog(
                             title: const Text('Cantidad (gramos)'),
-                            content: TextField(controller: gramsCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Gramos')),
+                             content: TextField(controller: gramsCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Gramos', hintText: '0')),
                             actions: [
                               TextButton(onPressed: () => Navigator.of(gctx).pop(false), child: const Text('Cancelar')),
                               ElevatedButton(onPressed: () => Navigator.of(gctx).pop(true), child: const Text('Usar')),
@@ -130,16 +130,16 @@ class _MealEditorState extends State<MealEditor> {
                     IconButton(icon: const Icon(Icons.search), onPressed: () => _searchAndFill(context, r)),
                     IconButton(icon: const Icon(Icons.delete), onPressed: rows.length > 1 ? () => _removeRow(i) : null)
                   ]),
-                  Row(children: [
-                    Expanded(child: TextFormField(controller: r.kcal, decoration: const InputDecoration(labelText: 'kcal'), keyboardType: TextInputType.number)),
+                   Row(children: [
+                    Expanded(child: TextFormField(controller: r.kcal, decoration: const InputDecoration(labelText: 'kcal', hintText: '0'), keyboardType: TextInputType.number)),
                     const SizedBox(width: 8),
-                    Expanded(child: TextFormField(controller: r.protein, decoration: const InputDecoration(labelText: 'Protein (g)'), keyboardType: TextInputType.number)),
+                    Expanded(child: TextFormField(controller: r.protein, decoration: const InputDecoration(labelText: 'Protein (g)', hintText: '0'), keyboardType: TextInputType.number)),
                   ]),
                   const SizedBox(height: 8),
                   Row(children: [
-                    Expanded(child: TextFormField(controller: r.carbs, decoration: const InputDecoration(labelText: 'Carbs (g)'), keyboardType: TextInputType.number)),
+                    Expanded(child: TextFormField(controller: r.carbs, decoration: const InputDecoration(labelText: 'Carbs (g)', hintText: '0'), keyboardType: TextInputType.number)),
                     const SizedBox(width: 8),
-                    Expanded(child: TextFormField(controller: r.fat, decoration: const InputDecoration(labelText: 'Fat (g)'), keyboardType: TextInputType.number)),
+                    Expanded(child: TextFormField(controller: r.fat, decoration: const InputDecoration(labelText: 'Fat (g)', hintText: '0'), keyboardType: TextInputType.number)),
                   ])
                 ]),
               ),
@@ -156,10 +156,10 @@ class _MealEditorState extends State<MealEditor> {
 
 class _FoodRow {
   final TextEditingController name = TextEditingController(text: '');
-  final TextEditingController kcal = TextEditingController(text: '0');
-  final TextEditingController protein = TextEditingController(text: '0');
-  final TextEditingController carbs = TextEditingController(text: '0');
-  final TextEditingController fat = TextEditingController(text: '0');
+  final TextEditingController kcal = TextEditingController(text: '');
+  final TextEditingController protein = TextEditingController(text: '');
+  final TextEditingController carbs = TextEditingController(text: '');
+  final TextEditingController fat = TextEditingController(text: '');
 
   void dispose() {
     name.dispose();
