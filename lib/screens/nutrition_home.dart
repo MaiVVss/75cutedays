@@ -2,6 +2,10 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:intl/intl.dart';
+import 'dart:io';
+import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
 import '../models/nutrition.dart';
 import '../services/nutrition_api.dart';
 import 'meal_editor.dart';
@@ -58,9 +62,21 @@ class _NutritionHomeState extends State<NutritionHome> {
     if (res != null) {
       setState(() => today.meals.add(res));
       await _save();
-      // save recent foods
       for (final it in res.items) {
         await _saveRecentFood(it);
+        await _saveGlobalIngredient(it);
+      }
+    }
+  }
+
+  void _editMeal(int index) async {
+    final res = await Navigator.of(context).push<MealEntry>(MaterialPageRoute(builder: (_) => MealEditor(initialMeal: today.meals[index])));
+    if (res != null) {
+      setState(() => today.meals[index] = res);
+      await _save();
+      for (final it in res.items) {
+        await _saveRecentFood(it);
+        await _saveGlobalIngredient(it);
       }
     }
   }
@@ -153,11 +169,18 @@ class _NutritionHomeState extends State<NutritionHome> {
     final prefs = await SharedPreferences.getInstance();
     final list = prefs.getStringList('recent_foods') ?? [];
     final encoded = jsonEncode(f.toJson());
-    // avoid duplicates (simple)
     final filtered = [encoded, ...list.where((s) => s != encoded)];
     final trimmed = filtered.take(20).toList();
     await prefs.setStringList('recent_foods', trimmed);
     await _loadRecent();
+  }
+
+  Future<void> _saveGlobalIngredient(FoodItem f) async {
+    final prefs = await SharedPreferences.getInstance();
+    final list = prefs.getStringList('global_ingredients') ?? [];
+    Map<String, FoodItem> library = { for (var s in list) FoodItem.fromJson(jsonDecode(s)).name: FoodItem.fromJson(jsonDecode(s)) };
+    library[f.name] = f;
+    await prefs.setStringList('global_ingredients', library.values.map((i) => jsonEncode(i.toJson())).toList());
   }
 
   Future<void> _quickAddDialog() async {
@@ -166,20 +189,48 @@ class _NutritionHomeState extends State<NutritionHome> {
     final pCtrl = TextEditingController(text: '0');
     final cCtrl = TextEditingController(text: '0');
     final fCtrl = TextEditingController(text: '0');
+    MealType qType = MealType.snack;
+    String? qPhotoPath;
+
     final res = await showDialog<bool>(context: context, builder: (ctx) {
-      return AlertDialog(
-        title: const Text('Entrada rápida'),
-        content: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Nombre')),
-            TextField(controller: kcalCtrl, decoration: const InputDecoration(labelText: 'kcal', hintText: '0'), keyboardType: TextInputType.number),
-            TextField(controller: pCtrl, decoration: const InputDecoration(labelText: 'Protein (g)', hintText: '0'), keyboardType: TextInputType.number),
-            TextField(controller: cCtrl, decoration: const InputDecoration(labelText: 'Carbs (g)', hintText: '0'), keyboardType: TextInputType.number),
-            TextField(controller: fCtrl, decoration: const InputDecoration(labelText: 'Fat (g)', hintText: '0'), keyboardType: TextInputType.number),
-          ]),
-        ),
-        actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancelar')), ElevatedButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Añadir'))],
-      );
+      return StatefulBuilder(builder: (ctx2, setState) {
+        return AlertDialog(
+          title: const Text('Entrada rápida'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Row(
+                children: [
+                  Expanded(child: TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Nombre'))),
+                  const SizedBox(width: 8),
+                  qPhotoPath != null 
+                    ? ClipRRect(borderRadius: BorderRadius.circular(4), child: Image.file(File(qPhotoPath!), width: 40, height: 40, fit: BoxFit.cover))
+                    : IconButton(icon: const Icon(Icons.add_a_photo, size: 20), onPressed: () async {
+                        final picker = ImagePicker();
+                        final picked = await picker.pickImage(source: ImageSource.gallery);
+                        if (picked != null) {
+                          final appDir = await getApplicationDocumentsDirectory();
+                          final fileName = 'quick_${DateTime.now().millisecondsSinceEpoch}.jpg';
+                          final saved = await File(picked.path).copy('${appDir.path}/$fileName');
+                          setState(() => qPhotoPath = saved.path);
+                        }
+                      }),
+                ],
+              ),
+              DropdownButtonFormField<MealType>(
+                value: qType,
+                decoration: const InputDecoration(labelText: 'Tipo'),
+                items: MealType.values.map((t) => DropdownMenuItem(value: t, child: Text(t.name.toUpperCase()))).toList(),
+                onChanged: (v) => setState(() => qType = v ?? MealType.snack),
+              ),
+              TextField(controller: kcalCtrl, decoration: const InputDecoration(labelText: 'kcal', hintText: '0'), keyboardType: TextInputType.number),
+              TextField(controller: pCtrl, decoration: const InputDecoration(labelText: 'Protein (g)', hintText: '0'), keyboardType: TextInputType.number),
+              TextField(controller: cCtrl, decoration: const InputDecoration(labelText: 'Carbs (g)', hintText: '0'), keyboardType: TextInputType.number),
+              TextField(controller: fCtrl, decoration: const InputDecoration(labelText: 'Fat (g)', hintText: '0'), keyboardType: TextInputType.number),
+            ]),
+          ),
+          actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancelar')), ElevatedButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Añadir'))],
+        );
+      });
     });
     if (res == true) {
       final item = FoodItem(
@@ -189,7 +240,13 @@ class _NutritionHomeState extends State<NutritionHome> {
         carbs: double.tryParse(cCtrl.text) ?? 0.0,
         fat: double.tryParse(fCtrl.text) ?? 0.0,
       );
-      final meal = MealEntry(name: 'Quick', items: [item]);
+      final meal = MealEntry(
+        name: 'Quick: ${nameCtrl.text}', 
+        items: [item],
+        type: qType,
+        photoPath: qPhotoPath,
+        timestamp: DateTime.now(),
+      );
       setState(() => today.meals.add(meal));
       final ok = await _save();
       await _saveRecentFood(item);
@@ -228,7 +285,11 @@ class _NutritionHomeState extends State<NutritionHome> {
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Text('Calorías: ${kcal.round()}', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
                           const SizedBox(height: 8),
-                          Row(children: [Text('Protein: ${protein.round()}g', style: Theme.of(context).textTheme.bodySmall), const SizedBox(width: 12), Text('Carbs: ${carbs.round()}g', style: Theme.of(context).textTheme.bodySmall), const SizedBox(width: 12), Text('Fat: ${fat.round()}g', style: Theme.of(context).textTheme.bodySmall)])
+                          Wrap(spacing: 12, runSpacing: 4, children: [
+                            Text('Protein: ${protein.round()}g', style: Theme.of(context).textTheme.bodySmall),
+                            Text('Carbs: ${carbs.round()}g', style: Theme.of(context).textTheme.bodySmall),
+                            Text('Fat: ${fat.round()}g', style: Theme.of(context).textTheme.bodySmall)
+                          ])
                         ]),
                       ),
                       Column(children: [
@@ -250,16 +311,25 @@ class _NutritionHomeState extends State<NutritionHome> {
                         color: Theme.of(context).cardColor,
                         margin: const EdgeInsets.symmetric(vertical: 6),
                         child: ListTile(
-                          title: Text(m.name, style: Theme.of(context).textTheme.bodyLarge),
+                          leading: m.photoPath != null 
+                              ? ClipRRect(borderRadius: BorderRadius.circular(4), child: Image.file(File(m.photoPath!), width: 40, height: 40, fit: BoxFit.cover))
+                              : CircleAvatar(backgroundColor: const Color(0xFFB3E5FC), child: Icon(_typeIcon(m.type), size: 20, color: const Color(0xFF4FC3F7))),
+                          title: Row(
+                            children: [
+                              Text(m.name, style: Theme.of(context).textTheme.bodyLarge),
+                              const Spacer(),
+                              Text(DateFormat('HH:mm').format(m.timestamp), style: const TextStyle(fontSize: 12, color: Colors.black54)),
+                            ],
+                          ),
                           subtitle: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('${m.items.length} items — ${sumK.round()} kcal', style: Theme.of(context).textTheme.bodySmall),
+                              Text('${m.type.name.toUpperCase()} • ${m.items.length} items — ${sumK.round()} kcal', style: Theme.of(context).textTheme.bodySmall?.copyWith(fontWeight: FontWeight.bold)),
                               ...m.items.map((it) => Text('• ${it.name}: ${it.kcal.round()}kcal (P:${it.protein}g C:${it.carbs}g F:${it.fat}g)', style: const TextStyle(fontSize: 10, color: Colors.black54))),
                             ],
                           ),
                           trailing: IconButton(icon: const Icon(Icons.delete), onPressed: () => _removeMeal(i)),
-                          onTap: () {},
+                          onTap: () => _editMeal(i),
                         ),
                       );
                     },
@@ -269,5 +339,14 @@ class _NutritionHomeState extends State<NutritionHome> {
             ),
       floatingActionButton: FloatingActionButton.extended(onPressed: _addMeal, label: const Text('Agregar comida'), icon: const Icon(Icons.restaurant)),
     );
+  }
+
+  IconData _typeIcon(MealType t) {
+    switch (t) {
+      case MealType.desayuno: return Icons.wb_sunny;
+      case MealType.almuerzo: return Icons.lunch_dining;
+      case MealType.snack: return Icons.apple;
+      case MealType.cena: return Icons.nights_stay;
+    }
   }
 }

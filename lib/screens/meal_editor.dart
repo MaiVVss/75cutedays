@@ -1,9 +1,14 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
 import '../models/nutrition.dart';
-import '../services/nutrition_api.dart';
 
 class MealEditor extends StatefulWidget {
-  const MealEditor({super.key});
+  final MealEntry? initialMeal;
+  const MealEditor({super.key, this.initialMeal});
 
   @override
   State<MealEditor> createState() => _MealEditorState();
@@ -11,8 +16,33 @@ class MealEditor extends StatefulWidget {
 
 class _MealEditorState extends State<MealEditor> {
   final _formKey = GlobalKey<FormState>();
-  final TextEditingController _mealName = TextEditingController(text: 'Comida');
-  final List<_FoodRow> rows = [ _FoodRow() ];
+  late TextEditingController _mealName;
+  late MealType _selectedType;
+  String? _mealPhotoPath;
+  List<_FoodRow> rows = [];
+  List<FoodItem> _globalIngredients = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _mealName = TextEditingController(text: widget.initialMeal?.name ?? 'Comida');
+    _selectedType = widget.initialMeal?.type ?? MealType.desayuno;
+    _mealPhotoPath = widget.initialMeal?.photoPath;
+    if (widget.initialMeal != null) {
+      rows = widget.initialMeal!.items.map((it) => _FoodRow(it)).toList();
+    } else {
+      rows = [ _FoodRow() ];
+    }
+    _loadIngredients();
+  }
+
+  Future<void> _loadIngredients() async {
+    final prefs = await SharedPreferences.getInstance();
+    final list = prefs.getStringList('global_ingredients') ?? [];
+    setState(() {
+      _globalIngredients = list.map((s) => FoodItem.fromJson(jsonDecode(s))).toList();
+    });
+  }
 
   @override
   void dispose() {
@@ -32,90 +62,111 @@ class _MealEditorState extends State<MealEditor> {
     });
   }
 
+  Future<void> _pickMealPhoto() async {
+    final picker = ImagePicker();
+    final picked = await picker.pickImage(source: ImageSource.gallery);
+    if (picked != null) {
+      final appDir = await getApplicationDocumentsDirectory();
+      final fileName = 'meal_${DateTime.now().millisecondsSinceEpoch}.jpg';
+      final saved = await File(picked.path).copy('${appDir.path}/$fileName');
+      setState(() => _mealPhotoPath = saved.path);
+    }
+  }
+
   void _save() {
     if (!_formKey.currentState!.validate()) return;
-    final items = rows.map((r) => FoodItem(
+    final items = rows.where((r) => r.name.text.isNotEmpty).map((r) => FoodItem(
           name: r.name.text,
           kcal: double.tryParse(r.kcal.text) ?? 0.0,
           protein: double.tryParse(r.protein.text) ?? 0.0,
           carbs: double.tryParse(r.carbs.text) ?? 0.0,
           fat: double.tryParse(r.fat.text) ?? 0.0,
         )).toList();
-    final meal = MealEntry(name: _mealName.text, items: items);
+    if (items.isEmpty) return;
+    final meal = MealEntry(
+      name: _mealName.text, 
+      items: items,
+      type: _selectedType,
+      photoPath: _mealPhotoPath,
+      timestamp: widget.initialMeal?.timestamp ?? DateTime.now(),
+    );
     Navigator.of(context).pop(meal);
   }
 
-  Future<void> _searchAndFill(BuildContext context, _FoodRow row) async {
-    final qCtrl = TextEditingController(text: row.name.text);
-    List<FoodItem> results = [];
-    bool searching = false;
+  Future<void> _addNewIngredient(BuildContext context, _FoodRow row) async {
+    final n = TextEditingController();
+    final k = TextEditingController(text: '');
+    final p = TextEditingController(text: '');
+    final c = TextEditingController(text: '');
+    final f = TextEditingController(text: '');
 
-    await showDialog(context: context, builder: (ctx) {
-      return StatefulBuilder(builder: (ctx2, setState) {
-        return AlertDialog(
-          title: const Text('Buscar alimento'),
-          content: SizedBox(width: 400, child: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(controller: qCtrl, decoration: const InputDecoration(labelText: 'Buscar'), onSubmitted: (_) async {
-              setState(() => searching = true);
-              results = await NutritionApi.searchFoods(qCtrl.text);
-              setState(() => searching = false);
-            }),
-            const SizedBox(height: 8),
-            if (searching) const Center(child: CircularProgressIndicator()),
-            if (!searching)
-              SizedBox(
-                height: 200,
-                child: ListView.builder(
-                  itemCount: results.length,
-                  itemBuilder: (context, i) {
-                    final it = results[i];
-                    return ListTile(
-                      title: Text(it.name),
-                      subtitle: Text('${it.kcal.round()} kcal · P:${it.protein}g C:${it.carbs}g F:${it.fat}g'),
-                      onTap: () async {
-                        final gramsCtrl = TextEditingController(text: '100');
-                        final outerNav = Navigator.of(ctx2);
-                        final ok = await showDialog<bool>(context: ctx2, builder: (gctx) {
-                          return AlertDialog(
-                            title: const Text('Cantidad (gramos)'),
-                             content: TextField(controller: gramsCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Gramos', hintText: '0')),
-                            actions: [
-                              TextButton(onPressed: () => Navigator.of(gctx).pop(false), child: const Text('Cancelar')),
-                              ElevatedButton(onPressed: () => Navigator.of(gctx).pop(true), child: const Text('Usar')),
-                            ],
-                          );
-                        });
-                          if (ok == true) {
-                          final grams = double.tryParse(gramsCtrl.text) ?? 100.0;
-                          final scale = grams / 100.0;
-                          // fill row with scaled values
-                          row.name.text = '${it.name} (${grams.round()}g)';
-                          row.kcal.text = (it.kcal * scale).toStringAsFixed(1);
-                          row.protein.text = (it.protein * scale).toStringAsFixed(1);
-                          row.carbs.text = (it.carbs * scale).toStringAsFixed(1);
-                          row.fat.text = (it.fat * scale).toStringAsFixed(1);
-                          outerNav.pop();
-                        }
-                      },
-                    );
-                  },
-                ),
-              )
-          ])),
-          actions: [TextButton(onPressed: () => Navigator.of(ctx2).pop(), child: const Text('Cerrar'))],
-        );
-      });
+    final res = await showDialog<bool>(context: context, builder: (ctx) {
+      return AlertDialog(
+        title: const Text('Nuevo ingrediente'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: n, decoration: const InputDecoration(labelText: 'Nombre')),
+          TextField(controller: k, decoration: const InputDecoration(labelText: 'kcal (por 100g)', hintText: '0'), keyboardType: TextInputType.number),
+          TextField(controller: p, decoration: const InputDecoration(labelText: 'Proteína (g)', hintText: '0'), keyboardType: TextInputType.number),
+          TextField(controller: c, decoration: const InputDecoration(labelText: 'Carbs (g)', hintText: '0'), keyboardType: TextInputType.number),
+          TextField(controller: f, decoration: const InputDecoration(labelText: 'Grasa (g)', hintText: '0'), keyboardType: TextInputType.number),
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Guardar'))
+        ],
+      );
+    });
+
+    if (res == true && n.text.isNotEmpty) {
+      final item = FoodItem(
+        name: n.text,
+        kcal: double.tryParse(k.text) ?? 0.0,
+        protein: double.tryParse(p.text) ?? 0.0,
+        carbs: double.tryParse(c.text) ?? 0.0,
+        fat: double.tryParse(f.text) ?? 0.0,
+      );
+      final prefs = await SharedPreferences.getInstance();
+      final list = prefs.getStringList('global_ingredients') ?? [];
+      list.add(jsonEncode(item.toJson()));
+      await prefs.setStringList('global_ingredients', list);
+      await _loadIngredients();
+      _fillRow(row, item);
+    }
+  }
+
+  void _fillRow(_FoodRow row, FoodItem item) {
+    setState(() {
+      row.name.text = item.name;
+      row.kcal.text = item.kcal.toStringAsFixed(1);
+      row.protein.text = item.protein.toStringAsFixed(1);
+      row.carbs.text = item.carbs.toStringAsFixed(1);
+      row.fat.text = item.fat.toStringAsFixed(1);
     });
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Añadir comida')),
+      appBar: AppBar(title: Text(widget.initialMeal == null ? 'Añadir comida' : 'Editar comida')),
       body: Form(
         key: _formKey,
         child: ListView(padding: const EdgeInsets.all(12), children: [
-          TextFormField(controller: _mealName, decoration: const InputDecoration(labelText: 'Nombre de la comida')),
+          Row(
+            children: [
+              Expanded(child: TextFormField(controller: _mealName, decoration: const InputDecoration(labelText: 'Nombre de la comida'))),
+              const SizedBox(width: 8),
+              _mealPhotoPath != null 
+                ? ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.file(File(_mealPhotoPath!), width: 50, height: 50, fit: BoxFit.cover))
+                : IconButton(icon: const Icon(Icons.add_a_photo, color: Color(0xFF4FC3F7)), onPressed: _pickMealPhoto),
+            ],
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<MealType>(
+            value: _selectedType,
+            decoration: const InputDecoration(labelText: 'Tipo de comida'),
+            items: MealType.values.map((t) => DropdownMenuItem(value: t, child: Text(t.name.toUpperCase()))).toList(),
+            onChanged: (v) => setState(() => _selectedType = v ?? MealType.desayuno),
+          ),
           const SizedBox(height: 12),
           ...List.generate(rows.length, (i) {
             final r = rows[i];
@@ -125,9 +176,26 @@ class _MealEditorState extends State<MealEditor> {
               child: Padding(
                 padding: const EdgeInsets.all(8.0),
                 child: Column(children: [
-                  Row(children: [
-                    Expanded(child: TextFormField(controller: r.name, decoration: const InputDecoration(labelText: 'Alimento'))),
-                    IconButton(icon: const Icon(Icons.search), onPressed: () => _searchAndFill(context, r)),
+                   Row(children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        value: _globalIngredients.any((it) => it.name == r.name.text) ? r.name.text : (r.name.text.isEmpty ? null : null),
+                        decoration: const InputDecoration(labelText: 'Ingrediente'),
+                        hint: Text(r.name.text.isEmpty ? 'Seleccionar' : r.name.text),
+                        items: [
+                          ..._globalIngredients.map((it) => DropdownMenuItem(value: it.name, child: Text(it.name))),
+                          const DropdownMenuItem(value: '__new__', child: Text('+ Nuevo ingrediente', style: TextStyle(color: Colors.blue))),
+                        ],
+                        onChanged: (v) {
+                          if (v == '__new__') {
+                            _addNewIngredient(context, r);
+                          } else if (v != null) {
+                            final item = _globalIngredients.firstWhere((it) => it.name == v);
+                            _fillRow(r, item);
+                          }
+                        },
+                      ),
+                    ),
                     IconButton(icon: const Icon(Icons.delete), onPressed: rows.length > 1 ? () => _removeRow(i) : null)
                   ]),
                    Row(children: [
@@ -135,7 +203,6 @@ class _MealEditorState extends State<MealEditor> {
                     const SizedBox(width: 8),
                     Expanded(child: TextFormField(controller: r.protein, decoration: const InputDecoration(labelText: 'Protein (g)', hintText: '0'), keyboardType: TextInputType.number)),
                   ]),
-                  const SizedBox(height: 8),
                   Row(children: [
                     Expanded(child: TextFormField(controller: r.carbs, decoration: const InputDecoration(labelText: 'Carbs (g)', hintText: '0'), keyboardType: TextInputType.number)),
                     const SizedBox(width: 8),
@@ -145,9 +212,11 @@ class _MealEditorState extends State<MealEditor> {
               ),
             );
           }),
-          const SizedBox(height: 8),
-          Row(children: [ElevatedButton.icon(onPressed: _addRow, icon: const Icon(Icons.add), label: const Text('Añadir alimento')), const SizedBox(width: 12), Expanded(child: ElevatedButton(onPressed: _save, child: const Text('Guardar')))]),
-          const SizedBox(height: 32),
+          Row(children: [
+            ElevatedButton.icon(onPressed: _addRow, icon: const Icon(Icons.add), label: const Text('Añadir')),
+            const SizedBox(width: 8),
+            Expanded(child: ElevatedButton(onPressed: _save, child: const Text('Guardar')))
+          ]),
         ]),
       ),
     );
@@ -155,11 +224,18 @@ class _MealEditorState extends State<MealEditor> {
 }
 
 class _FoodRow {
-  final TextEditingController name = TextEditingController(text: '');
-  final TextEditingController kcal = TextEditingController(text: '');
-  final TextEditingController protein = TextEditingController(text: '');
-  final TextEditingController carbs = TextEditingController(text: '');
-  final TextEditingController fat = TextEditingController(text: '');
+  final TextEditingController name;
+  final TextEditingController kcal;
+  final TextEditingController protein;
+  final TextEditingController carbs;
+  final TextEditingController fat;
+
+  _FoodRow([FoodItem? initial]) 
+    : name = TextEditingController(text: initial?.name ?? ''),
+      kcal = TextEditingController(text: initial?.kcal.toString() ?? ''),
+      protein = TextEditingController(text: initial?.protein.toString() ?? ''),
+      carbs = TextEditingController(text: initial?.carbs.toString() ?? ''),
+      fat = TextEditingController(text: initial?.fat.toString() ?? '');
 
   void dispose() {
     name.dispose();

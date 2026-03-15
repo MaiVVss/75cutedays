@@ -26,20 +26,37 @@ class FoodItem {
       );
 }
 
+enum MealType { desayuno, almuerzo, snack, cena }
+
 class MealEntry {
   String name;
   List<FoodItem> items;
+  MealType type;
+  String? photoPath;
+  DateTime timestamp;
 
-  MealEntry({required this.name, required this.items});
+  MealEntry({
+    required this.name,
+    required this.items,
+    this.type = MealType.snack,
+    this.photoPath,
+    DateTime? timestamp,
+  }) : timestamp = timestamp ?? DateTime.now();
 
   Map<String, dynamic> toJson() => {
         'name': name,
         'items': items.map((i) => i.toJson()).toList(),
+        'type': type.index,
+        'photoPath': photoPath,
+        'timestamp': timestamp.toIso8601String(),
       };
 
   factory MealEntry.fromJson(Map<String, dynamic> j) => MealEntry(
         name: j['name'] as String? ?? '',
         items: (j['items'] as List<dynamic>?)?.map((e) => FoodItem.fromJson(Map<String, dynamic>.from(e as Map))).toList() ?? [],
+        type: MealType.values[j['type'] as int? ?? MealType.snack.index],
+        photoPath: j['photoPath'] as String?,
+        timestamp: DateTime.tryParse(j['timestamp'] as String? ?? '') ?? DateTime.now(),
       );
 }
 

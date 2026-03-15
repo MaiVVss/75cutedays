@@ -118,34 +118,90 @@ class _UserPageState extends State<UserPage> {
   }
 
   Future<void> _editTargets() async {
-    final kCtrl = TextEditingController(text: kcalTarget.toString());
-    final pCtrl = TextEditingController(text: proteinTarget.toString());
-    final cCtrl = TextEditingController(text: carbsTarget.toString());
-    final fCtrl = TextEditingController(text: fatTarget.toString());
-    final form = GlobalKey<FormState>();
-    final res = await showDialog<bool>(context: context, builder: (ctx) {
-      return AlertDialog(
-        title: const Text('Objetivos nutricionales'),
-        content: Form(
-          key: form,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextFormField(controller: kCtrl, decoration: const InputDecoration(labelText: 'Calorías objetivo', hintText: '0'), keyboardType: TextInputType.number),
-            TextFormField(controller: pCtrl, decoration: const InputDecoration(labelText: 'Protein (g)', hintText: '0'), keyboardType: TextInputType.number),
-            TextFormField(controller: cCtrl, decoration: const InputDecoration(labelText: 'Carbs (g)', hintText: '0'), keyboardType: TextInputType.number),
-            TextFormField(controller: fCtrl, decoration: const InputDecoration(labelText: 'Fat (g)', hintText: '0'), keyboardType: TextInputType.number),
-          ]),
+    double weight = 70.0;
+    String activity = 'Media';
+    String deficit = 'Medio';
+    List<String> goals = [];
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx2, setState) => AlertDialog(
+          title: const Text('Configurar Objetivos'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  initialValue: weight.toString(),
+                  decoration: const InputDecoration(labelText: 'Peso actual (kg)', hintText: '0'),
+                  keyboardType: TextInputType.number,
+                  onChanged: (v) => weight = double.tryParse(v) ?? 70.0,
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  value: activity,
+                  decoration: const InputDecoration(labelText: 'Rutina semanal (Intensidad)'),
+                  items: ['Baja', 'Media', 'Alta', 'Muy Alta'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+                  onChanged: (v) => setState(() => activity = v ?? 'Media'),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  value: deficit,
+                  decoration: const InputDecoration(labelText: 'Déficit pretendido'),
+                  items: ['Bajo', 'Medio', 'Alto'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+                  onChanged: (v) => setState(() => deficit = v ?? 'Medio'),
+                ),
+                const SizedBox(height: 12),
+                const Text('Objetivos generales:', style: TextStyle(fontWeight: FontWeight.bold)),
+                ...['Subir peso', 'Bajar peso', 'Comer saludable', 'Nuevos hábitos'].map((g) => CheckboxListTile(
+                      title: Text(g),
+                      value: goals.contains(g),
+                      onChanged: (v) => setState(() {
+                        if (v == true) goals.add(g); else goals.remove(g);
+                      }),
+                    )),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+            ElevatedButton(
+              onPressed: () {
+                // Calculation Logic (Simplified Mifflin-St Jeor + Adjustments)
+                double bmr = 10 * weight + 6.25 * 170 - 5 * 25 + 5; // Placeholder defaults for height/age/gender
+                double factor = activity == 'Baja' ? 1.2 : activity == 'Media' ? 1.5 : activity == 'Alta' ? 1.7 : 1.9;
+                double tdee = bmr * factor;
+                
+                double adjust = 0;
+                if (goals.contains('Bajar peso')) {
+                   adjust = deficit == 'Bajo' ? -250 : deficit == 'Medio' ? -500 : -750;
+                } else if (goals.contains('Subir peso')) {
+                   adjust = 300;
+                }
+                
+                int totalKcal = (tdee + adjust).round();
+                int p = (weight * 2.0).round(); // 2g/kg
+                int f = (weight * 0.8).round(); // 0.8g/kg
+                int c = ((totalKcal - (p * 4) - (f * 9)) / 4).round();
+                
+                Navigator.pop(ctx, {'kcal': totalKcal, 'p': p, 'c': c, 'f': f});
+              },
+              child: const Text('Calcular y Guardar'),
+            ),
+          ],
         ),
-        actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancelar')), ElevatedButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Guardar'))],
-      );
+      ),
+    ).then((res) async {
+      if (res != null) {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setInt('target_kcal', res['kcal']);
+        await prefs.setInt('target_protein', res['p']);
+        await prefs.setInt('target_carbs', res['c']);
+        await prefs.setInt('target_fat', res['f']);
+        await _loadTargets();
+      }
     });
-    if (res == true) {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setInt('target_kcal', int.tryParse(kCtrl.text) ?? 0);
-      await prefs.setInt('target_protein', int.tryParse(pCtrl.text) ?? 0);
-      await prefs.setInt('target_carbs', int.tryParse(cCtrl.text) ?? 0);
-      await prefs.setInt('target_fat', int.tryParse(fCtrl.text) ?? 0);
-      await _loadTargets();
-    }
   }
 
   @override
