@@ -1,10 +1,14 @@
 import 'dart:convert';
-
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:confetti/confetti.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:path/path.dart' as path;
+import 'package:intl/intl.dart';
 import 'screens/nutrition_home.dart';
 import 'screens/training_home.dart';
 
@@ -114,34 +118,90 @@ class _UserPageState extends State<UserPage> {
   }
 
   Future<void> _editTargets() async {
-    final kCtrl = TextEditingController(text: kcalTarget.toString());
-    final pCtrl = TextEditingController(text: proteinTarget.toString());
-    final cCtrl = TextEditingController(text: carbsTarget.toString());
-    final fCtrl = TextEditingController(text: fatTarget.toString());
-    final form = GlobalKey<FormState>();
-    final res = await showDialog<bool>(context: context, builder: (ctx) {
-      return AlertDialog(
-        title: const Text('Objetivos nutricionales'),
-        content: Form(
-          key: form,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextFormField(controller: kCtrl, decoration: const InputDecoration(labelText: 'Calorías objetivo'), keyboardType: TextInputType.number),
-            TextFormField(controller: pCtrl, decoration: const InputDecoration(labelText: 'Protein (g)'), keyboardType: TextInputType.number),
-            TextFormField(controller: cCtrl, decoration: const InputDecoration(labelText: 'Carbs (g)'), keyboardType: TextInputType.number),
-            TextFormField(controller: fCtrl, decoration: const InputDecoration(labelText: 'Fat (g)'), keyboardType: TextInputType.number),
-          ]),
+    double weight = 70.0;
+    String activity = 'Media';
+    String deficit = 'Medio';
+    List<String> goals = [];
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx2, setState) => AlertDialog(
+          title: const Text('Configurar Objetivos'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  initialValue: weight.toString(),
+                  decoration: const InputDecoration(labelText: 'Peso actual (kg)', hintText: '0'),
+                  keyboardType: TextInputType.number,
+                  onChanged: (v) => weight = double.tryParse(v) ?? 70.0,
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  value: activity,
+                  decoration: const InputDecoration(labelText: 'Rutina semanal (Intensidad)'),
+                  items: ['Baja', 'Media', 'Alta', 'Muy Alta'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+                  onChanged: (v) => setState(() => activity = v ?? 'Media'),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  value: deficit,
+                  decoration: const InputDecoration(labelText: 'Déficit pretendido'),
+                  items: ['Bajo', 'Medio', 'Alto'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+                  onChanged: (v) => setState(() => deficit = v ?? 'Medio'),
+                ),
+                const SizedBox(height: 12),
+                const Text('Objetivos generales:', style: TextStyle(fontWeight: FontWeight.bold)),
+                ...['Subir peso', 'Bajar peso', 'Comer saludable', 'Nuevos hábitos'].map((g) => CheckboxListTile(
+                      title: Text(g),
+                      value: goals.contains(g),
+                      onChanged: (v) => setState(() {
+                        if (v == true) goals.add(g); else goals.remove(g);
+                      }),
+                    )),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+            ElevatedButton(
+              onPressed: () {
+                // Calculation Logic (Simplified Mifflin-St Jeor + Adjustments)
+                double bmr = 10 * weight + 6.25 * 170 - 5 * 25 + 5; // Placeholder defaults for height/age/gender
+                double factor = activity == 'Baja' ? 1.2 : activity == 'Media' ? 1.5 : activity == 'Alta' ? 1.7 : 1.9;
+                double tdee = bmr * factor;
+                
+                double adjust = 0;
+                if (goals.contains('Bajar peso')) {
+                   adjust = deficit == 'Bajo' ? -250 : deficit == 'Medio' ? -500 : -750;
+                } else if (goals.contains('Subir peso')) {
+                   adjust = 300;
+                }
+                
+                int totalKcal = (tdee + adjust).round();
+                int p = (weight * 2.0).round(); // 2g/kg
+                int f = (weight * 0.8).round(); // 0.8g/kg
+                int c = ((totalKcal - (p * 4) - (f * 9)) / 4).round();
+                
+                Navigator.pop(ctx, {'kcal': totalKcal, 'p': p, 'c': c, 'f': f});
+              },
+              child: const Text('Calcular y Guardar'),
+            ),
+          ],
         ),
-        actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancelar')), ElevatedButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Guardar'))],
-      );
+      ),
+    ).then((res) async {
+      if (res != null) {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setInt('target_kcal', res['kcal']);
+        await prefs.setInt('target_protein', res['p']);
+        await prefs.setInt('target_carbs', res['c']);
+        await prefs.setInt('target_fat', res['f']);
+        await _loadTargets();
+      }
     });
-    if (res == true) {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setInt('target_kcal', int.tryParse(kCtrl.text) ?? 0);
-      await prefs.setInt('target_protein', int.tryParse(pCtrl.text) ?? 0);
-      await prefs.setInt('target_carbs', int.tryParse(cCtrl.text) ?? 0);
-      await prefs.setInt('target_fat', int.tryParse(fCtrl.text) ?? 0);
-      await _loadTargets();
-    }
   }
 
   @override
@@ -310,7 +370,7 @@ class _ProgressPageState extends State<ProgressPage> {
                       return Tooltip(
                         message: '${d.toIso8601String().split('T').first} — ${(p * 100).round()}%',
                         child: InkWell(
-                          onTap: () {},
+                          onTap: () => _showDayDetails(d),
                           child: Container(
                             decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(6)),
                             alignment: Alignment.center,
@@ -323,6 +383,68 @@ class _ProgressPageState extends State<ProgressPage> {
                 )
               ]),
             ),
+    );
+  }
+
+  Future<void> _showDayDetails(DateTime date) async {
+    final prefs = await SharedPreferences.getInstance();
+    final dayKey = DateFormat('yyyy-MM-dd').format(date);
+    final detailsKey = 'details_$dayKey';
+    final raw = prefs.getString(detailsKey);
+    Map<String, dynamic> details = raw != null ? jsonDecode(raw) : {};
+
+    final noteCtrl = TextEditingController(text: details['note'] ?? '');
+    final weightCtrl = TextEditingController(text: details['weight'] ?? '');
+    String? photoPath = details['photo'];
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx2, setState) => AlertDialog(
+          title: Text('Detalles: ${DateFormat('dd/MM/yyyy').format(date)}'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (photoPath != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8.0),
+                    child: Image.file(File(photoPath!), height: 150, fit: BoxFit.cover),
+                  ),
+                ElevatedButton.icon(
+                  onPressed: () async {
+                    final picker = ImagePicker();
+                    final picked = await picker.pickImage(source: ImageSource.gallery);
+                    if (picked != null) {
+                      final appDir = await getApplicationDocumentsDirectory();
+                      final fileName = path.basename(picked.path);
+                      final savedImage = await File(picked.path).copy('${appDir.path}/$fileName');
+                      setState(() => photoPath = savedImage.path);
+                    }
+                  },
+                  icon: const Icon(Icons.photo_camera),
+                  label: const Text('Foto de progreso'),
+                ),
+                TextField(controller: noteCtrl, decoration: const InputDecoration(labelText: 'Nota')),
+                TextField(controller: weightCtrl, decoration: const InputDecoration(labelText: 'Peso (kg)', hintText: '0'), keyboardType: TextInputType.number),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+            ElevatedButton(
+              onPressed: () async {
+                details['note'] = noteCtrl.text;
+                details['weight'] = weightCtrl.text;
+                details['photo'] = photoPath;
+                await prefs.setString(detailsKey, jsonEncode(details));
+                Navigator.pop(ctx);
+              },
+              child: const Text('Guardar'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

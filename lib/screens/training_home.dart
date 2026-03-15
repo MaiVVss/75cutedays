@@ -77,7 +77,14 @@ class _TrainingHomeState extends State<TrainingHome> {
                       margin: const EdgeInsets.symmetric(vertical: 6),
                       child: ListTile(
                         title: Text(workouts[i].name),
-                        subtitle: Text('${workouts[i].exercises.length} ejercicios'),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('${workouts[i].exercises.length} ejercicios'),
+                            ...workouts[i].exercises.take(3).map((e) => Text('• ${e.name} (${e.time}${e.time.isNotEmpty && e.intensity.isNotEmpty ? ' | ' : ''}${e.intensity})', style: const TextStyle(fontSize: 10, color: Colors.black54))),
+                            if (workouts[i].exercises.length > 3) const Text('...', style: TextStyle(fontSize: 10, color: Colors.black54)),
+                          ],
+                        ),
                         trailing: IconButton(icon: const Icon(Icons.delete), onPressed: () => _remove(i)),
                         onTap: () async {
                           final edited = await Navigator.of(context).push<Workout>(MaterialPageRoute(builder: (_) => WorkoutEditor(initial: workouts[i])));
